@@ -179,6 +179,7 @@ class SalaryCheckItemSerializer(serializers.ModelSerializer):
     pic = serializers.CharField(source="display_photo", read_only=True)
     present_days = serializers.SerializerMethodField()
     total_days = serializers.SerializerMethodField()
+    ot_perks = serializers.SerializerMethodField()
     salary = serializers.SerializerMethodField()
     is_paid = serializers.SerializerMethodField()
 
@@ -199,6 +200,7 @@ class SalaryCheckItemSerializer(serializers.ModelSerializer):
             "present_days",
             "total_days",
             "fixed_salary",
+            "ot_perks",
             "salary",
             "is_paid",
             "paid_at",
@@ -226,21 +228,34 @@ class SalaryCheckItemSerializer(serializers.ModelSerializer):
     def get_total_days(self, obj):
         return self.context.get("total_days", 31)
 
+    def get_ot_perks(self, obj):
+        month_key = self.context.get("month_key")
+        if month_key and obj.ot_perks and isinstance(obj.ot_perks, dict) and month_key in obj.ot_perks:
+            try:
+                return float(obj.ot_perks[month_key])
+            except (ValueError, TypeError):
+                pass
+        return 0.0
+
     def get_salary(self, obj):
+        ot_perks = self.get_ot_perks(obj)
+
         if obj.is_custom:
-            return float(obj.fixed_salary if obj.fixed_salary > 0 else obj.salary)
+            base = float(obj.fixed_salary if obj.fixed_salary > 0 else obj.salary)
+            return round(base + ot_perks, 2)
 
         base = float(obj.fixed_salary if obj.fixed_salary > 0 else obj.salary)
         if base <= 0:
-            return 0.0
+            return round(ot_perks, 2)
 
         total_days = self.get_total_days(obj)
         present_days = self.get_present_days(obj)
 
         if total_days <= 0 or present_days <= 0:
-            return 0.0
+            return round(ot_perks, 2)
 
-        return round((base / total_days) * present_days, 2)
+        earned = (base / total_days) * present_days
+        return round(earned + ot_perks, 2)
 
     def get_is_paid(self, obj):
         month_key = self.context.get("month_key")

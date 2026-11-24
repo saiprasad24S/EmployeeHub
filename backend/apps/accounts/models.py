@@ -123,6 +123,7 @@ class SalaryCheckItem(models.Model):
     is_paid = models.BooleanField(default=False)
     paid_months = models.JSONField(default=dict, blank=True, help_text="Monthly payment status map {'YYYY-MM': bool}")
     custom_present_days = models.JSONField(default=dict, blank=True, help_text="Monthly custom/adjusted present days {'YYYY-MM': int}")
+    ot_perks = models.JSONField(default=dict, blank=True, help_text="Monthly OT and perks map {'YYYY-MM': float}")
     paid_at = models.DateTimeField(null=True, blank=True)
     is_hidden = models.BooleanField(default=False, help_text="Hidden / removed from salary check")
     created_at = models.DateTimeField(auto_now_add=True)

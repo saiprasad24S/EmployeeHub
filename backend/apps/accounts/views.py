@@ -552,13 +552,38 @@ class SalaryCheckViewSet(viewsets.ModelViewSet):
         if "fixed_salary" in request.data:
             try:
                 item.fixed_salary = float(request.data["fixed_salary"])
+                if item.is_custom:
+                    item.salary = item.fixed_salary
             except (ValueError, TypeError):
                 pass
-        if "salary" in request.data:
+        if "salary" in request.data and item.is_custom:
             try:
                 item.salary = float(request.data["salary"])
             except (ValueError, TypeError):
                 pass
+        if "ot_perks" in request.data or "ot_pearks" in request.data:
+            val = request.data.get("ot_perks") if "ot_perks" in request.data else request.data.get("ot_pearks")
+            now = datetime.now()
+            year_val = request.data.get("year") or request.query_params.get("year") or now.year
+            month_val = request.data.get("month") or request.query_params.get("month") or now.month
+            year = int(year_val) if str(year_val).isdigit() else now.year
+            month = int(month_val) if str(month_val).isdigit() else now.month
+            m_key = f"{year}-{month:02d}"
+
+            if not isinstance(item.ot_perks, dict):
+                item.ot_perks = {}
+
+            if val is None or val == "":
+                item.ot_perks.pop(m_key, None)
+            else:
+                try:
+                    num = float(val)
+                    if num >= 0:
+                        item.ot_perks[m_key] = round(num, 2)
+                    else:
+                        item.ot_perks.pop(m_key, None)
+                except (ValueError, TypeError):
+                    pass
         if "present_days" in request.data:
             p_val = request.data["present_days"]
             now = datetime.now()

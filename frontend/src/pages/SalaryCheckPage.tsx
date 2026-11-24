@@ -38,6 +38,7 @@ export interface SalaryCheckItem {
   present_days?: number
   total_days?: number
   fixed_salary: number | string
+  ot_perks?: number | string
   salary: number | string
   is_paid: boolean
   paid_at: string | null
@@ -65,6 +66,9 @@ export function SalaryCheckPage() {
   }, [selectedDate])
 
   const handlePrevMonth = () => {
+    setEditingFixedSalaries({})
+    setEditingOtPerks({})
+    setEditingPresentDays({})
     setSelectedDate((prev) => {
       if (prev.month === 1) {
         return { year: prev.year - 1, month: 12 }
@@ -74,6 +78,9 @@ export function SalaryCheckPage() {
   }
 
   const handleNextMonth = () => {
+    setEditingFixedSalaries({})
+    setEditingOtPerks({})
+    setEditingPresentDays({})
     setSelectedDate((prev) => {
       if (prev.month === 12) {
         return { year: prev.year + 1, month: 1 }
@@ -99,6 +106,11 @@ export function SalaryCheckPage() {
   const [editingFixedSalaries, setEditingFixedSalaries] = useState<Record<number, string>>({})
   const [savingSalaryId, setSavingSalaryId] = useState<number | null>(null)
   const [savedSuccessId, setSavedSuccessId] = useState<number | null>(null)
+
+  // Local editing states for OT / Perks: { [id]: string }
+  const [editingOtPerks, setEditingOtPerks] = useState<Record<number, string>>({})
+  const [savingOtPerksId, setSavingOtPerksId] = useState<number | null>(null)
+  const [savedOtPerksSuccessId, setSavedOtPerksSuccessId] = useState<number | null>(null)
 
   // Local editing states for present days: { [id]: string }
   const [editingPresentDays, setEditingPresentDays] = useState<Record<number, string>>({})
@@ -169,7 +181,6 @@ export function SalaryCheckPage() {
         method: 'PATCH',
         body: JSON.stringify({
           fixed_salary,
-          salary: fixed_salary,
           year: selectedDate.year,
           month: selectedDate.month,
         }),
@@ -177,16 +188,86 @@ export function SalaryCheckPage() {
       if (!res.ok) throw new Error('Failed to update fixed salary')
       return res.json()
     },
+    onMutate: async ({ id, fixed_salary }) => {
+      await queryClient.cancelQueries({ queryKey: ['salary-check', selectedDate.year, selectedDate.month] })
+      const previous = queryClient.getQueryData<SalaryCheckItem[]>(['salary-check', selectedDate.year, selectedDate.month])
+      if (previous) {
+        queryClient.setQueryData<SalaryCheckItem[]>(
+          ['salary-check', selectedDate.year, selectedDate.month],
+          previous.map((item) => (item.id === id ? { ...item, fixed_salary } : item))
+        )
+      }
+      return { previous }
+    },
     onSuccess: (updatedItem) => {
       setSavingSalaryId(null)
       setSavedSuccessId(updatedItem.id)
       setTimeout(() => setSavedSuccessId(null), 2000)
       queryClient.invalidateQueries({ queryKey: ['salary-check', selectedDate.year, selectedDate.month] })
     },
-    onError: () => {
+    onError: (_err, _vars, context) => {
       setSavingSalaryId(null)
+      if (context?.previous) {
+        queryClient.setQueryData(['salary-check', selectedDate.year, selectedDate.month], context.previous)
+      }
     },
   })
+
+  // Mutation to update OT / Perks amount
+  const updateOtPerksMutation = useMutation({
+    mutationFn: async ({ id, ot_perks }: { id: number; ot_perks: number }) => {
+      const token = await getToken()
+      if (!token) throw new Error('Authentication required')
+      const res = await authedFetch(`/api/salary-check/${id}/`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ot_perks,
+          year: selectedDate.year,
+          month: selectedDate.month,
+        }),
+      })
+      if (!res.ok) throw new Error('Failed to update OT/Perks')
+      return res.json()
+    },
+    onMutate: async ({ id, ot_perks }) => {
+      await queryClient.cancelQueries({ queryKey: ['salary-check', selectedDate.year, selectedDate.month] })
+      const previous = queryClient.getQueryData<SalaryCheckItem[]>(['salary-check', selectedDate.year, selectedDate.month])
+      if (previous) {
+        queryClient.setQueryData<SalaryCheckItem[]>(
+          ['salary-check', selectedDate.year, selectedDate.month],
+          previous.map((item) => (item.id === id ? { ...item, ot_perks } : item))
+        )
+      }
+      return { previous }
+    },
+    onSuccess: (updatedItem) => {
+      setSavingOtPerksId(null)
+      setSavedOtPerksSuccessId(updatedItem.id)
+      setTimeout(() => setSavedOtPerksSuccessId(null), 2000)
+      queryClient.invalidateQueries({ queryKey: ['salary-check', selectedDate.year, selectedDate.month] })
+    },
+    onError: (_err, _vars, context) => {
+      setSavingOtPerksId(null)
+      if (context?.previous) {
+        queryClient.setQueryData(['salary-check', selectedDate.year, selectedDate.month], context.previous)
+      }
+    },
+  })
+
+  // Save OT/Perks on blur or enter key
+  const handleOtPerksBlurOrSubmit = (item: SalaryCheckItem) => {
+    const rawVal = editingOtPerks[item.id]
+    if (rawVal === undefined) return
+    const num = parseFloat(rawVal)
+    if (isNaN(num) || num < 0) {
+      setEditingOtPerks((prev) => ({ ...prev, [item.id]: String(Number(item.ot_perks) || 0) }))
+      return
+    }
+    if (num !== Number(item.ot_perks || 0)) {
+      setSavingOtPerksId(item.id)
+      updateOtPerksMutation.mutate({ id: item.id, ot_perks: num })
+    }
+  }
 
   // Mutation to update present days
   const updatePresentDaysMutation = useMutation({
@@ -204,14 +285,28 @@ export function SalaryCheckPage() {
       if (!res.ok) throw new Error('Failed to update present days')
       return res.json()
     },
+    onMutate: async ({ id, present_days }) => {
+      await queryClient.cancelQueries({ queryKey: ['salary-check', selectedDate.year, selectedDate.month] })
+      const previous = queryClient.getQueryData<SalaryCheckItem[]>(['salary-check', selectedDate.year, selectedDate.month])
+      if (previous) {
+        queryClient.setQueryData<SalaryCheckItem[]>(
+          ['salary-check', selectedDate.year, selectedDate.month],
+          previous.map((item) => (item.id === id ? { ...item, present_days } : item))
+        )
+      }
+      return { previous }
+    },
     onSuccess: (updatedItem) => {
       setSavingPresentDaysId(null)
       setSavedPresentDaysSuccessId(updatedItem.id)
       setTimeout(() => setSavedPresentDaysSuccessId(null), 2000)
       queryClient.invalidateQueries({ queryKey: ['salary-check', selectedDate.year, selectedDate.month] })
     },
-    onError: () => {
+    onError: (_err, _vars, context) => {
       setSavingPresentDaysId(null)
+      if (context?.previous) {
+        queryClient.setQueryData(['salary-check', selectedDate.year, selectedDate.month], context.previous)
+      }
     },
   })
 
@@ -315,7 +410,7 @@ export function SalaryCheckPage() {
     if (rawVal === undefined) return
     const num = parseFloat(rawVal)
     if (isNaN(num) || num < 0) {
-      setEditingFixedSalaries((prev) => ({ ...prev, [item.id]: String(item.fixed_salary || 0) }))
+      setEditingFixedSalaries((prev) => ({ ...prev, [item.id]: String(Number(item.fixed_salary) || 0) }))
       return
     }
     if (num !== Number(item.fixed_salary)) {
@@ -324,17 +419,58 @@ export function SalaryCheckPage() {
     }
   }
 
+  // Real-time calculation helpers: active edits take precedence over query data
+  const getEffectiveFixedSalary = (item: SalaryCheckItem): number => {
+    if (editingFixedSalaries[item.id] !== undefined) {
+      const parsed = parseFloat(editingFixedSalaries[item.id])
+      return isNaN(parsed) || parsed < 0 ? 0 : parsed
+    }
+    return Number(item.fixed_salary) || 0
+  }
+
+  const getEffectivePresentDays = (item: SalaryCheckItem): number => {
+    if (editingPresentDays[item.id] !== undefined) {
+      const parsed = parseInt(editingPresentDays[item.id], 10)
+      return isNaN(parsed) || parsed < 0 ? 0 : Math.min(parsed, item.total_days || 31)
+    }
+    return item.present_days ?? 0
+  }
+
+  const getEffectiveOtPerks = (item: SalaryCheckItem): number => {
+    if (editingOtPerks[item.id] !== undefined) {
+      const parsed = parseFloat(editingOtPerks[item.id])
+      return isNaN(parsed) || parsed < 0 ? 0 : parsed
+    }
+    return Number(item.ot_perks) || 0
+  }
+
+  const calculateEffectiveSalary = (item: SalaryCheckItem): number => {
+    const fixed = getEffectiveFixedSalary(item)
+    const ot = getEffectiveOtPerks(item)
+    const present = getEffectivePresentDays(item)
+    const total = item.total_days || 31
+
+    if (item.is_custom) {
+      return Math.round((fixed + ot) * 100) / 100
+    }
+
+    if (fixed <= 0 || total <= 0 || present <= 0) {
+      return Math.round(ot * 100) / 100
+    }
+
+    const earned = (fixed / total) * present
+    return Math.round((earned + ot) * 100) / 100
+  }
+
   const isItemPaid = (item: SalaryCheckItem): boolean => {
     return Boolean(item.is_paid)
   }
 
   const getItemPayableAmount = (item: SalaryCheckItem): number => {
-    const sal = Number(item.salary) || 0
-    if (sal > 0) return sal
-    return Number(item.fixed_salary) || 0
+    return calculateEffectiveSalary(item)
   }
 
-  // Summary Metrics
+  // Summary Metrics: updates dynamically in real-time
   const metrics = useMemo(() => {
     const list = Array.isArray(salaryItems) ? salaryItems : []
     const totalCount = list.length
@@ -356,7 +492,7 @@ export function SalaryCheckPage() {
       totalPendingAmount,
       paidPercentage,
     }
-  }, [salaryItems])
+  }, [salaryItems, editingFixedSalaries, editingOtPerks, editingPresentDays])
 
   // Filtered Items
   const filteredItems = useMemo(() => {
@@ -713,7 +849,8 @@ export function SalaryCheckPage() {
                     <th style={{ padding: '0.75rem 0.75rem' }}>Name</th>
                     <th style={{ padding: '0.75rem 0.75rem' }}>Contact No</th>
                     <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center' }}>Present Days</th>
-                    <th style={{ padding: '0.75rem 0.75rem', minWidth: '150px' }}>Fixed Salary (₹)</th>
+                    <th style={{ padding: '0.75rem 0.75rem', minWidth: '140px' }}>Fixed Salary (₹)</th>
+                    <th style={{ padding: '0.75rem 0.75rem', minWidth: '135px' }}>OT/Pearks (₹)</th>
                     <th style={{ padding: '0.75rem 0.75rem', minWidth: '140px' }}>Salary (₹)</th>
                     <th style={{ padding: '0.75rem 0.75rem', textAlign: 'center', width: '150px' }}>Salary Paid</th>
                   </tr>
@@ -724,6 +861,16 @@ export function SalaryCheckPage() {
                       editingFixedSalaries[item.id] !== undefined
                         ? editingFixedSalaries[item.id]
                         : String(Number(item.fixed_salary) || '')
+
+                    const currentOtPerksVal =
+                      editingOtPerks[item.id] !== undefined
+                        ? editingOtPerks[item.id]
+                        : String(Number(item.ot_perks) || 0)
+
+                    const effectiveFixed = getEffectiveFixedSalary(item)
+                    const effectiveOt = getEffectiveOtPerks(item)
+                    const effectivePresent = getEffectivePresentDays(item)
+                    const effectiveSalary = calculateEffectiveSalary(item)
 
                     return (
                       <tr
@@ -863,7 +1010,7 @@ export function SalaryCheckPage() {
                         {/* FIXED SALARY (EDITABLE) */}
                         <td style={{ padding: '0.75rem', verticalAlign: 'middle' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                            <div style={{ position: 'relative', width: '130px' }}>
+                            <div style={{ position: 'relative', width: '120px' }}>
                               <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)', fontSize: '0.85rem', fontWeight: 600 }}>
                                 ₹
                               </span>
@@ -906,15 +1053,67 @@ export function SalaryCheckPage() {
                           </div>
                         </td>
 
-                        {/* SALARY (Calculated from Attendance & Fixed Salary) */}
+                        {/* OT/PEARKS (EDITABLE - DEFAULTS TO 0) */}
+                        <td style={{ padding: '0.75rem', verticalAlign: 'middle' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                            <div style={{ position: 'relative', width: '120px' }}>
+                              <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)', fontSize: '0.85rem', fontWeight: 600 }}>
+                                ₹
+                              </span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="100"
+                                placeholder="0"
+                                value={currentOtPerksVal}
+                                onChange={(e) => {
+                                  const val = e.target.value
+                                  setEditingOtPerks((prev) => ({ ...prev, [item.id]: val }))
+                                }}
+                                onBlur={() => handleOtPerksBlurOrSubmit(item)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    handleOtPerksBlurOrSubmit(item)
+                                    ;(e.target as HTMLInputElement).blur()
+                                  }
+                                }}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.45rem 0.5rem 0.45rem 1.45rem',
+                                  borderRadius: '8px',
+                                  border: savedOtPerksSuccessId === item.id ? '1px solid #10B981' : '1px solid var(--border)',
+                                  background: Number(currentOtPerksVal || 0) > 0 ? 'rgba(59, 130, 246, 0.06)' : 'var(--panel)',
+                                  color: 'var(--text)',
+                                  fontSize: '0.88rem',
+                                  fontWeight: 600,
+                                }}
+                                title="Add overtime or perks for this month (default 0)"
+                              />
+                            </div>
+                            {savingOtPerksId === item.id && (
+                              <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>...</span>
+                            )}
+                            {savedOtPerksSuccessId === item.id && (
+                              <Check size={16} style={{ color: '#10B981' }} />
+                            )}
+                          </div>
+                        </td>
+
+                        {/* SALARY (Calculated dynamically in real-time from Fixed Salary, Attendance & OT/Pearks) */}
                         <td style={{ padding: '0.75rem', verticalAlign: 'middle' }}>
                           <div style={{ display: 'flex', flexDirection: 'column' }}>
                             <span style={{ fontWeight: 700, fontSize: '0.98rem', color: 'var(--text)' }}>
-                              {formatCurrency(Number(item.salary) || 0)}
+                              {formatCurrency(effectiveSalary)}
                             </span>
-                            {!item.is_custom && (item.present_days || 0) > 0 && Number(item.fixed_salary || 0) > 0 && (
+                            {!item.is_custom && effectivePresent > 0 && effectiveFixed > 0 && (
                               <span style={{ fontSize: '0.72rem', color: 'var(--muted)', marginTop: '2px' }}>
-                                ₹{((Number(item.fixed_salary) / (item.total_days || 31))).toFixed(0)}/day × {item.present_days}
+                                ₹{((effectiveFixed / (item.total_days || 31))).toFixed(0)}/day × {effectivePresent}
+                                {effectiveOt > 0 ? ` + ₹${effectiveOt} OT` : ''}
+                              </span>
+                            )}
+                            {item.is_custom && effectiveOt > 0 && (
+                              <span style={{ fontSize: '0.72rem', color: 'var(--muted)', marginTop: '2px' }}>
+                                Base ₹{effectiveFixed} + ₹{effectiveOt} OT
                               </span>
                             )}
                           </div>
@@ -991,6 +1190,16 @@ export function SalaryCheckPage() {
                     ? editingFixedSalaries[item.id]
                     : String(Number(item.fixed_salary) || '')
 
+                const currentOtPerksVal =
+                  editingOtPerks[item.id] !== undefined
+                    ? editingOtPerks[item.id]
+                    : String(Number(item.ot_perks) || 0)
+
+                const effectiveFixed = getEffectiveFixedSalary(item)
+                const effectiveOt = getEffectiveOtPerks(item)
+                const effectivePresent = getEffectivePresentDays(item)
+                const effectiveSalary = calculateEffectiveSalary(item)
+
                 return (
                   <div
                     key={item.id}
@@ -1058,9 +1267,9 @@ export function SalaryCheckPage() {
                     )}
 
                     {/* Present Days & Monthly Salary Details */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', background: 'rgba(0,0,0,0.03)', padding: '0.6rem', borderRadius: '8px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.4rem', background: 'rgba(0,0,0,0.03)', padding: '0.6rem', borderRadius: '8px' }}>
                       <div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Present</div>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Present</div>
                         <input
                           type="number"
                           min={0}
@@ -1069,37 +1278,43 @@ export function SalaryCheckPage() {
                           onChange={(e) => setEditingPresentDays((prev) => ({ ...prev, [item.id]: e.target.value }))}
                           onBlur={() => handlePresentDaysBlurOrSubmit(item)}
                           style={{
-                            width: '56px',
+                            width: '100%',
                             padding: '0.2rem 0.3rem',
                             textAlign: 'center',
                             borderRadius: '6px',
                             border: savedPresentDaysSuccessId === item.id ? '1px solid #10B981' : '1px solid var(--border)',
                             background: 'var(--panel)',
                             color: '#10B981',
-                            fontSize: '0.85rem',
+                            fontSize: '0.82rem',
                             fontWeight: 700,
                             marginTop: '2px',
                           }}
                         />
                       </div>
                       <div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Fixed Base</div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text)', marginTop: '2px' }}>
-                          {formatCurrency(Number(item.fixed_salary) || 0)}
+                        <div style={{ fontSize: '0.68rem', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Fixed</div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text)', marginTop: '4px' }}>
+                          {formatCurrency(effectiveFixed)}
                         </div>
                       </div>
                       <div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Payable</div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--primary)', marginTop: '2px' }}>
-                          {formatCurrency(Number(item.salary) || 0)}
+                        <div style={{ fontSize: '0.68rem', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>OT/Pearks</div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#2563EB', marginTop: '4px' }}>
+                          {formatCurrency(effectiveOt)}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Payable</div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary)', marginTop: '4px' }}>
+                          {formatCurrency(effectiveSalary)}
                         </div>
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', paddingTop: '0.5rem', borderTop: '1px solid var(--border)' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', paddingTop: '0.5rem', borderTop: '1px solid var(--border)' }}>
                       <div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>Edit Fixed (₹)</div>
-                        <div style={{ position: 'relative', width: '120px', marginTop: '0.2rem' }}>
+                        <div style={{ position: 'relative', width: '100%', marginTop: '0.2rem' }}>
                           <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)', fontSize: '0.85rem' }}>₹</span>
                           <input
                             type="number"
@@ -1110,7 +1325,7 @@ export function SalaryCheckPage() {
                               width: '100%',
                               padding: '0.35rem 0.4rem 0.35rem 1.4rem',
                               borderRadius: '8px',
-                              border: '1px solid var(--border)',
+                              border: savedSuccessId === item.id ? '1px solid #10B981' : '1px solid var(--border)',
                               background: 'var(--panel)',
                               color: 'var(--text)',
                               fontSize: '0.85rem',
@@ -1121,52 +1336,79 @@ export function SalaryCheckPage() {
                       </div>
 
                       <div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '0.2rem' }}>Salary Paid</div>
-                        <div style={{ display: 'inline-flex', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)' }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!isItemPaid(item)) {
-                                togglePaidMutation.mutate({ id: item.id, is_paid: true })
-                              }
-                            }}
+                        <div style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>Edit OT/Pearks (₹)</div>
+                        <div style={{ position: 'relative', width: '100%', marginTop: '0.2rem' }}>
+                          <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)', fontSize: '0.85rem' }}>₹</span>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="0"
+                            value={currentOtPerksVal}
+                            onChange={(e) => setEditingOtPerks((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                            onBlur={() => handleOtPerksBlurOrSubmit(item)}
                             style={{
-                              padding: '0.4rem 0.75rem',
-                              border: 'none',
-                              cursor: 'pointer',
-                              fontSize: '0.8rem',
-                              fontWeight: 700,
-                              background: isItemPaid(item) ? '#10B981' : 'var(--panel)',
-                              color: isItemPaid(item) ? '#ffffff' : 'var(--muted)',
+                              width: '100%',
+                              padding: '0.35rem 0.4rem 0.35rem 1.4rem',
+                              borderRadius: '8px',
+                              border: savedOtPerksSuccessId === item.id ? '1px solid #10B981' : '1px solid var(--border)',
+                              background: 'var(--panel)',
+                              color: 'var(--text)',
+                              fontSize: '0.85rem',
+                              fontWeight: 600,
                             }}
-                          >
-                            Yes
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isItemPaid(item)) {
-                                togglePaidMutation.mutate({ id: item.id, is_paid: false })
-                              }
-                            }}
-                            style={{
-                              padding: '0.4rem 0.75rem',
-                              border: 'none',
-                              cursor: 'pointer',
-                              fontSize: '0.8rem',
-                              fontWeight: 700,
-                              background: !isItemPaid(item) ? '#EF4444' : 'var(--panel)',
-                              color: !isItemPaid(item) ? '#ffffff' : 'var(--muted)',
-                            }}
-                          >
-                            No
-                          </button>
+                          />
                         </div>
                       </div>
                     </div>
-                  </div>
-                )
-              })}
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '0.5rem', borderTop: '1px solid var(--border)' }}>
+                        <div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '0.2rem' }}>Salary Paid</div>
+                          <div style={{ display: 'inline-flex', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!isItemPaid(item)) {
+                                  togglePaidMutation.mutate({ id: item.id, is_paid: true })
+                                }
+                              }}
+                              style={{
+                                padding: '0.4rem 0.75rem',
+                                border: 'none',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                                fontWeight: 700,
+                                background: isItemPaid(item) ? '#10B981' : 'var(--panel)',
+                                color: isItemPaid(item) ? '#ffffff' : 'var(--muted)',
+                              }}
+                            >
+                              Yes
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isItemPaid(item)) {
+                                  togglePaidMutation.mutate({ id: item.id, is_paid: false })
+                                }
+                              }}
+                              style={{
+                                padding: '0.4rem 0.75rem',
+                                border: 'none',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                                fontWeight: 700,
+                                background: !isItemPaid(item) ? '#EF4444' : 'var(--panel)',
+                                color: !isItemPaid(item) ? '#ffffff' : 'var(--muted)',
+                              }}
+                            >
+                              No
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
             </div>
           </>
         )}
