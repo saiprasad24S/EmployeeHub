@@ -218,9 +218,11 @@ def generate_invoice_pdf(invoice) -> bytes:
 
             # 3. Three Profile Cards (Top at bar_y - 15 = height - 180)
             cards_top = bar_y - 15
-            card_w = (width - 60 - 20) / 3.0 # ~171.75 pt
+            card1_w = 165.0
+            card2_w = 210.0
+            card3_w = (width - 60 - 20) - card1_w - card2_w
             val_offset_card1 = 50
-            addr_val_w = card_w - val_offset_card1 - 4
+            addr_val_w = card1_w - val_offset_card1 - 6
 
             client_n = str(getattr(invoice, 'client_name', '') or '').strip()
             contact_p = str(getattr(invoice, 'contact_person', '') or '').strip()
@@ -322,114 +324,124 @@ def generate_invoice_pdf(invoice) -> bytes:
             cards_h = max(80, 26 + max_rows * 10.5 + 8)
             cards_y = cards_top - cards_h
 
-            def draw_card_row(cx, cy, label, val, val_offset=50):
+            def draw_card_row(cx, cy, label, val, val_offset=50, max_val_w=None):
                 if label:
                     c.setFont("Times-Bold", 7.5)
                     c.setFillColor(colors.HexColor("#1A1A1A"))
                     c.drawString(cx + 8, cy, label)
-                c.setFont("Times-Roman", 7.5)
+                val_str = str(val)
+                font_size = 7.5
+                if max_val_w is not None and max_val_w > 0:
+                    while font_size > 5.0 and c.stringWidth(val_str, "Times-Roman", font_size) > max_val_w:
+                        font_size -= 0.25
+                c.setFont("Times-Roman", font_size)
                 c.setFillColor(colors.HexColor("#333333"))
-                c.drawString(cx + val_offset, cy, str(val))
+                c.drawString(cx + val_offset, cy, val_str)
 
             # Card 1: BILLED TO
             x1 = 30
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.HexColor("#DCE7FF"))
-            c.roundRect(x1, cards_y, card_w, cards_h, radius=4, fill=1, stroke=1)
+            c.roundRect(x1, cards_y, card1_w, cards_h, radius=4, fill=1, stroke=1)
             c.setFillColor(colors.HexColor("#0B2C8C"))
-            c.rect(x1, cards_top - 2.5, card_w, 2.5, fill=1, stroke=0)
+            c.rect(x1, cards_top - 2.5, card1_w, 2.5, fill=1, stroke=0)
             c.setFont("Times-Bold", 8.5)
             c.drawString(x1 + 8, cards_top - 14, "BILLED TO")
             
+            card1_max_val_w = card1_w - val_offset_card1 - 6
             card1_y = cards_top - 26
             if inv_type == "SCHOOL":
                 for i, nl in enumerate(name_lines):
-                    draw_card_row(x1, card1_y, "School:" if i == 0 else "", nl, val_offset=50)
+                    draw_card_row(x1, card1_y, "School:" if i == 0 else "", nl, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
                 if school_br:
-                    draw_card_row(x1, card1_y, "Branch:", school_br, val_offset=50)
+                    draw_card_row(x1, card1_y, "Branch:", school_br, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
                 if contact_no:
-                    draw_card_row(x1, card1_y, "Contact:", contact_no, val_offset=50)
+                    draw_card_row(x1, card1_y, "Contact:", contact_no, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
                 if gender_str:
-                    draw_card_row(x1, card1_y, "Gender:", gender_str, val_offset=50)
+                    draw_card_row(x1, card1_y, "Gender:", gender_str, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
                 if age_str:
-                    draw_card_row(x1, card1_y, "Age:", age_str, val_offset=50)
+                    draw_card_row(x1, card1_y, "Age:", age_str, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
             else:
                 for i, nl in enumerate(name_lines):
-                    draw_card_row(x1, card1_y, "Name:" if i == 0 else "", nl, val_offset=50)
+                    draw_card_row(x1, card1_y, "Name:" if i == 0 else "", nl, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
                 if contact_p:
-                    draw_card_row(x1, card1_y, "Contact P:", contact_p, val_offset=50)
+                    draw_card_row(x1, card1_y, "Contact P:", contact_p, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
                 if contact_no:
-                    draw_card_row(x1, card1_y, "Contact No:", contact_no, val_offset=50)
+                    draw_card_row(x1, card1_y, "Contact No:", contact_no, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
                 if gender_str:
-                    draw_card_row(x1, card1_y, "Gender:", gender_str, val_offset=50)
+                    draw_card_row(x1, card1_y, "Gender:", gender_str, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
                 if age_str:
-                    draw_card_row(x1, card1_y, "Age:", age_str, val_offset=50)
+                    draw_card_row(x1, card1_y, "Age:", age_str, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
 
             if addr_lines:
                 for i, al in enumerate(addr_lines):
-                    draw_card_row(x1, card1_y, "Address:" if i == 0 else "", al, val_offset=50)
+                    draw_card_row(x1, card1_y, "Address:" if i == 0 else "", al, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                     card1_y -= 10.5
 
             if gst_no:
-                draw_card_row(x1, card1_y, "GSTIN:", gst_no, val_offset=50)
+                draw_card_row(x1, card1_y, "GSTIN:", gst_no, val_offset=val_offset_card1, max_val_w=card1_max_val_w)
                 card1_y -= 10.5
 
             # Card 2: SERVICE PROFILE
-            x2 = 30 + card_w + 10
+            x2 = x1 + card1_w + 10
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.HexColor("#DCE7FF"))
-            c.roundRect(x2, cards_y, card_w, cards_h, radius=4, fill=1, stroke=1)
+            c.roundRect(x2, cards_y, card2_w, cards_h, radius=4, fill=1, stroke=1)
             c.setFillColor(colors.HexColor("#0B2C8C"))
-            c.rect(x2, cards_top - 2.5, card_w, 2.5, fill=1, stroke=0)
+            c.rect(x2, cards_top - 2.5, card2_w, 2.5, fill=1, stroke=0)
             c.setFont("Times-Bold", 8.5)
             c.drawString(x2 + 8, cards_top - 14, "SERVICE PROFILE")
 
+            card2_val_offset = 90
+            card2_max_val_w = card2_w - card2_val_offset - 6
             card2_y = cards_top - 26
             if pat_name:
-                draw_card_row(x2, card2_y, "Patient Name:", pat_name, val_offset=94)
+                draw_card_row(x2, card2_y, "Patient Name:", pat_name, val_offset=card2_val_offset, max_val_w=card2_max_val_w)
                 card2_y -= 10.5
                 if pat_age:
-                    draw_card_row(x2, card2_y, "Age/Gender:", pat_age, val_offset=94)
+                    draw_card_row(x2, card2_y, "Age/Gender:", pat_age, val_offset=card2_val_offset, max_val_w=card2_max_val_w)
                     card2_y -= 10.5
 
             if srv_type:
-                draw_card_row(x2, card2_y, "Service Type:", srv_type, val_offset=94)
+                draw_card_row(x2, card2_y, "Service Type:", srv_type, val_offset=card2_val_offset, max_val_w=card2_max_val_w)
                 card2_y -= 10.5
             if consult:
-                draw_card_row(x2, card2_y, "Consultant:", consult, val_offset=94)
+                draw_card_row(x2, card2_y, "Consultant:", consult, val_offset=card2_val_offset, max_val_w=card2_max_val_w)
                 card2_y -= 10.5
             if bp_range_str:
-                draw_card_row(x2, card2_y, "Billing Period:", bp_range_str, val_offset=94)
+                draw_card_row(x2, card2_y, "Billing Period:", bp_range_str, val_offset=card2_val_offset, max_val_w=card2_max_val_w)
                 card2_y -= 10.5
             if rend_days:
-                draw_card_row(x2, card2_y, "Service Rendered Days:", rend_days, val_offset=94)
+                draw_card_row(x2, card2_y, "Service Rendered Days:", rend_days, val_offset=card2_val_offset, max_val_w=card2_max_val_w)
                 card2_y -= 10.5
 
             # Card 3: OTHER INFORMATION
-            x3 = 30 + (card_w + 10) * 2
+            x3 = x2 + card2_w + 10
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.HexColor("#DCE7FF"))
-            c.roundRect(x3, cards_y, card_w, cards_h, radius=4, fill=1, stroke=1)
+            c.roundRect(x3, cards_y, card3_w, cards_h, radius=4, fill=1, stroke=1)
             c.setFillColor(colors.HexColor("#0B2C8C"))
-            c.rect(x3, cards_top - 2.5, card_w, 2.5, fill=1, stroke=0)
+            c.rect(x3, cards_top - 2.5, card3_w, 2.5, fill=1, stroke=0)
             c.setFont("Times-Bold", 8.5)
             c.drawString(x3 + 8, cards_top - 14, "OTHER INFORMATION")
 
             per_day = float(getattr(invoice, "per_day_charges", 0) or 0)
+            card3_val_offset = 64
+            card3_max_val_w = card3_w - card3_val_offset - 6
             card3_y = cards_top - 26
-            draw_card_row(x3, card3_y, "Per Day Chg:", f"Rs. {per_day:,.2f}", val_offset=64)
+            draw_card_row(x3, card3_y, "Per Day Chg:", f"Rs. {per_day:,.2f}", val_offset=card3_val_offset, max_val_w=card3_max_val_w)
             card3_y -= 10.5
-            draw_card_row(x3, card3_y, "Adv. Amount:", f"Rs. {advance_received:,.2f}", val_offset=64)
+            draw_card_row(x3, card3_y, "Adv. Amount:", f"Rs. {advance_received:,.2f}", val_offset=card3_val_offset, max_val_w=card3_max_val_w)
             card3_y -= 10.5
             
             c.setFont("Times-Bold", 7.5)
@@ -437,12 +449,12 @@ def generate_invoice_pdf(invoice) -> bytes:
             c.drawString(x3 + 8, card3_y, "Payment Status:")
             c.setFont("Times-Roman", 7.5)
             c.setFillColor(colors.HexColor("#0B2C8C"))
-            c.drawString(x3 + 64, card3_y, str(getattr(invoice, 'payment_status', 'Pending')))
+            c.drawString(x3 + card3_val_offset, card3_y, str(getattr(invoice, 'payment_status', 'Pending')))
 
             old_dues_val = float(getattr(invoice, "old_dues", 0) or 0)
             if old_dues_val > 0:
                 card3_y -= 10.5
-                draw_card_row(x3, card3_y, "Old Dues:", f"Rs. {old_dues_val:,.2f}", val_offset=64)
+                draw_card_row(x3, card3_y, "Old Dues:", f"Rs. {old_dues_val:,.2f}", val_offset=card3_val_offset, max_val_w=card3_max_val_w)
 
             # Space before table header (18 pt clear space below cards)
             table_title_y = cards_y - 18
