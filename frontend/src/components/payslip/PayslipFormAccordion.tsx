@@ -359,6 +359,17 @@ export const PayslipFormAccordion: React.FC<PayslipFormAccordionProps> = ({
                     style={{ padding: '0.55rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)', fontSize: '0.85rem' }}
                   />
                 </div>
+
+                <div className="stack" style={{ gap: '0.25rem' }}>
+                  <label style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--muted)' }}>UAN NUMBER</label>
+                  <input
+                    type="text"
+                    value={data.uanNumber}
+                    onChange={(e) => handleFieldChange('uanNumber', e.target.value)}
+                    placeholder="NA"
+                    style={{ padding: '0.55rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)', fontSize: '0.85rem' }}
+                  />
+                </div>
               </div>
             </motion.div>
           )}

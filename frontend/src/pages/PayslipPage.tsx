@@ -108,6 +108,7 @@ export function PayslipPage() {
         bankAccountNumber: first.bank_account_number || prev.bankAccountNumber,
         panNumber: first.pan_number || prev.panNumber,
         pfAccountNumber: first.pf_account_number || prev.pfAccountNumber,
+        uanNumber: first.uan_number || prev.uanNumber,
         dateOfJoining: createdDate,
       }));
     }
