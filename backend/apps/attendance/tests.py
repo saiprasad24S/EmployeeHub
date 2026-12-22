@@ -10,6 +10,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from apps.accounts.models import Employee
+from apps.accounts.views import EmployeeViewSet
+from apps.analytics.views import DashboardMetricsView
 from apps.assignments.models import Assignment
 from apps.attendance.models import Attendance, Session
 from apps.attendance.services import (
@@ -19,7 +21,7 @@ from apps.attendance.services import (
     get_employee_presence_summary,
     validate_geofence,
 )
-from apps.attendance.views import AttendanceListView
+from apps.attendance.views import AttendanceListView, ManualAttendanceEditView
 from apps.common.utils import AuthenticatedPrincipal
 
 
@@ -139,3 +141,93 @@ class GeofenceTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 205)
+
+    def test_today_attendance_without_today_session_shows_present_in_admin_and_metrics(self):
+        emp = Employee.objects.create(
+            employee_id='EMP008',
+            name='Cross Day Checkout',
+            email='crossday@example.com',
+            phone='9876501234',
+        )
+        yesterday = timezone.now() - timedelta(days=1)
+        old_session = Session.objects.create(employee=emp, is_active=False)
+        Session.objects.filter(pk=old_session.pk).update(login_time=yesterday, logout_time=timezone.now())
+        Attendance.objects.create(
+            employee=emp,
+            session=old_session,
+            attendance_type=Attendance.AttendanceType.CHECK_OUT,
+            latitude=17.44,
+            longitude=78.37,
+            address='Client Site',
+            status=Attendance.Status.APPROVED,
+        )
+
+        # Stale active session on another employee from yesterday must NOT inflate employees_in_field
+        stale_emp = Employee.objects.create(
+            employee_id='EMP009',
+            name='Stale Session Emp',
+            email='stale@example.com',
+            phone='9876501235',
+        )
+        stale_session = Session.objects.create(employee=stale_emp, is_active=True)
+        Session.objects.filter(pk=stale_session.pk).update(login_time=yesterday)
+
+        summary = get_employee_presence_summary(emp)
+        self.assertTrue(summary['is_present'])
+        self.assertEqual(summary['status'], 'Checked Out')
+
+        factory = APIRequestFactory()
+        admin_principal = AuthenticatedPrincipal(email='admin@example.com', role='ADMIN')
+
+        req_emp = factory.get('/api/employees/')
+        force_authenticate(req_emp, user=admin_principal)
+        resp_emp = EmployeeViewSet.as_view({'get': 'list'})(req_emp)
+        self.assertEqual(resp_emp.status_code, 200)
+        emp_row = next(r for r in resp_emp.data if r['employee_id'] == 'EMP008')
+        self.assertTrue(emp_row['is_present'])
+        self.assertEqual(emp_row['presence_status'], 'Checked Out')
+
+        req_metrics = factory.get('/api/dashboard/metrics')
+        force_authenticate(req_metrics, user=admin_principal)
+        resp_metrics = DashboardMetricsView.as_view()(req_metrics)
+        self.assertEqual(resp_metrics.status_code, 200)
+        self.assertEqual(resp_metrics.data['present_employees'], 1)
+        self.assertEqual(resp_metrics.data['employees_in_field'], 0)
+
+    def test_attendance_list_date_filter_and_manual_edit_dates_array(self):
+        emp = Employee.objects.create(
+            employee_id='EMP010',
+            name='Manual Dates',
+            email='manual@example.com',
+            phone='9876501236',
+        )
+        today = timezone.localdate()
+        d1 = (today - timedelta(days=2)).strftime('%Y-%m-%d')
+        d2 = today.strftime('%Y-%m-%d')
+
+        factory = APIRequestFactory()
+        admin_principal = AuthenticatedPrincipal(email='admin@example.com', role='ADMIN')
+
+        req_edit = factory.post(
+            '/api/attendance/manual-edit',
+            {
+                'employee_ids': [emp.id],
+                'dates': [d2, d1],
+                'status': 'PRESENT',
+                'time_from': '09:00',
+                'time_to': '18:00',
+                'remarks': 'Sync check',
+            },
+            format='json',
+        )
+        force_authenticate(req_edit, user=admin_principal)
+        resp_edit = ManualAttendanceEditView.as_view()(req_edit)
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertEqual(resp_edit.data['updated_count'], 2)
+
+        req_log = factory.get(f'/api/attendance/?date={d2}&active_only=true')
+        force_authenticate(req_log, user=admin_principal)
+        resp_log = AttendanceListView.as_view()(req_log)
+        self.assertEqual(resp_log.status_code, 200)
+        self.assertEqual(len(resp_log.data), 1)
+        self.assertEqual(resp_log.data[0]['employee_employee_id'], 'EMP010')
