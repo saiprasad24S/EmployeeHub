@@ -17,7 +17,7 @@ from apps.accounts.models import Employee
 from apps.assignments.models import Assignment
 from apps.attendance.models import Attendance, Session
 from apps.common.cloudinary_service import upload_attendance_image, upload_profile_image
-from apps.common.utils import distance_meters
+from apps.common.utils import day_bounds, distance_meters
 from apps.tracking.models import LocationLog
 from apps.vision.services import FaceService, LivenessService
 
@@ -284,9 +284,10 @@ def get_employee_presence_summary(employee: Employee, *, reference_time: datetim
 
 
 def get_session_for_date(employee: Employee, target_date: date) -> Session | None:
+    start_dt, end_dt = day_bounds(target_date)
     return (
-        Session.objects.filter(employee=employee, login_time__date__lte=target_date)
-        .filter(Q(logout_time__isnull=True) | Q(logout_time__date__gte=target_date))
+        Session.objects.filter(employee=employee, login_time__lte=end_dt)
+        .filter(Q(logout_time__isnull=True) | Q(logout_time__gte=start_dt))
         .order_by('-login_time')
         .first()
     )
@@ -493,14 +494,14 @@ def generate_attendance_export(start_date: date, end_date: date) -> bytes:
 
 @transaction.atomic
 def start_session(employee: Employee) -> Session:
-    today = timezone.localdate()
+    start_dt, end_dt = day_bounds()
     # Close any stale active sessions from past days
     Session.objects.select_for_update().filter(
-        employee=employee, is_active=True, login_time__date__lt=today
+        employee=employee, is_active=True, login_time__lt=start_dt
     ).update(is_active=False)
 
     active_session = Session.objects.select_for_update().filter(
-        employee=employee, is_active=True, login_time__date=today
+        employee=employee, is_active=True, login_time__range=(start_dt, end_dt)
     ).first()
     if active_session:
         return active_session

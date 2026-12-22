@@ -128,11 +128,11 @@ export function SettingsPage() {
             <div className="settings-grid-3col">
               <div>
                 <span style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'block' }}>DATABASE ENGINE</span>
-                <strong style={{ fontSize: '0.9rem' }}>MySQL (Aiven Cloud Services)</strong>
+                <strong style={{ fontSize: '0.9rem' }}>MySQL 8.0 (DigitalOcean Droplet)</strong>
               </div>
               <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'block' }}>HOST DOMAIN</span>
-                <strong style={{ fontSize: '0.85rem', wordBreak: 'break-all' }}>mysql-3cbf880b-skandanclinic.j.aivencloud.com</strong>
+                <span style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'block' }}>HOST / DATABASE</span>
+                <strong style={{ fontSize: '0.85rem', wordBreak: 'break-all' }}>162.243.204.218 (localhost:3306 / skandan_employee_management)</strong>
               </div>
               <div>
                 <span style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'block' }}>PLATFORM TIMEZONE</span>

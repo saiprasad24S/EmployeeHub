@@ -25,6 +25,7 @@ from apps.assignments.models import Assignment
 from apps.attendance.models import Session
 from apps.attendance.services import get_employee_presence_summary, end_session, upload_profile_photo
 from apps.common.permissions import IsAdminRole
+from apps.common.utils import day_bounds
 from apps.vision.services import FaceService
 
 vision_service = FaceService()
@@ -55,10 +56,9 @@ class AuthLoginView(APIView):
                     status=status.HTTP_403_FORBIDDEN
                 )
             
-            from django.utils import timezone
-            today = timezone.localdate()
+            today_start, _ = day_bounds()
             # Auto-close any stale active sessions from previous dates
-            Session.objects.filter(employee=employee, is_active=True, login_time__date__lt=today).update(is_active=False)
+            Session.objects.filter(employee=employee, is_active=True, login_time__lt=today_start).update(is_active=False)
 
             presence_summary = get_employee_presence_summary(employee)
             active_session = bool(

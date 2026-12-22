@@ -30,6 +30,7 @@ from apps.attendance.services import (
     validate_geofence,
 )
 from apps.common.permissions import IsEmployeeRole
+from apps.common.utils import day_bounds
 
 
 class CheckInView(APIView):
@@ -261,7 +262,8 @@ class ManualAttendanceEditView(APIView):
             return Response({"detail": "No matching employees found."}, status=status.HTTP_400_BAD_REQUEST)
 
         updated_count = 0
-        now_date = timezone.now().date()
+        now_date = timezone.localdate()
+        tz = timezone.get_current_timezone()
 
         for emp in employees:
             for d_str in dates:
@@ -270,11 +272,13 @@ class ManualAttendanceEditView(APIView):
                 except ValueError:
                     continue
 
+                target_start, target_end = day_bounds(target_date)
+
                 if status_str == "ABSENT":
-                    Attendance.objects.filter(employee=emp, session__login_time__date=target_date).delete()
-                    Attendance.objects.filter(employee=emp, timestamp__date=target_date).delete()
-                    Attendance.objects.filter(employee=emp, created_at__date=target_date).delete()
-                    Session.objects.filter(employee=emp, login_time__date=target_date).delete()
+                    Attendance.objects.filter(employee=emp, session__login_time__range=(target_start, target_end)).delete()
+                    Attendance.objects.filter(employee=emp, timestamp__range=(target_start, target_end)).delete()
+                    Attendance.objects.filter(employee=emp, created_at__range=(target_start, target_end)).delete()
+                    Session.objects.filter(employee=emp, login_time__range=(target_start, target_end)).delete()
                     updated_count += 1
                 else:  # PRESENT
                     try:
@@ -294,10 +298,10 @@ class ManualAttendanceEditView(APIView):
                     naive_in = datetime.combine(target_date, t_from)
                     naive_out = datetime.combine(target_date, t_to)
 
-                    login_dt = timezone.make_aware(naive_in) if timezone.is_naive(naive_in) else naive_in
-                    logout_dt = timezone.make_aware(naive_out) if timezone.is_naive(naive_out) else naive_out
+                    login_dt = timezone.make_aware(naive_in, tz) if timezone.is_naive(naive_in) else naive_in
+                    logout_dt = timezone.make_aware(naive_out, tz) if timezone.is_naive(naive_out) else naive_out
 
-                    session = Session.objects.filter(employee=emp, login_time__date=target_date).order_by("-login_time").first()
+                    session = Session.objects.filter(employee=emp, login_time__range=(target_start, target_end)).order_by("-login_time").first()
                     is_active_session = target_date == now_date and not time_to_str
 
                     if not session:

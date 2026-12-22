@@ -9,7 +9,7 @@ from django.utils import timezone
 from apps.accounts.models import Employee
 from apps.attendance.models import Session
 from apps.attendance.services import get_employee_presence_summary
-from apps.common.utils import distance_meters
+from apps.common.utils import day_bounds, distance_meters
 from apps.tracking.models import LocationLog
 
 
@@ -23,17 +23,18 @@ def get_latest_location(employee: Employee) -> LocationLog | None:
 
 def get_employee_route(employee: Employee, session: Session | None = None) -> list[dict]:
     from apps.attendance.models import Attendance
-    
+
+    start_dt, end_dt = day_bounds()
     target_session = session or get_active_session(employee)
     if not target_session:
-        target_session = Session.objects.filter(employee=employee, login_time__date=timezone.localdate()).order_by("-login_time").first()
-    
+        target_session = Session.objects.filter(employee=employee, login_time__range=(start_dt, end_dt)).order_by("-login_time").first()
+
     points = []
-    
+
     # Check for attendance records (check-in/check-out)
     attendances = Attendance.objects.filter(
         employee=employee,
-        created_at__date=timezone.localdate()
+        created_at__range=(start_dt, end_dt)
     ).order_by("created_at")
     
     for att in attendances:
@@ -67,11 +68,12 @@ def get_today_distance(employee: Employee, session: Session | None = None, targe
     if not active_session:
         return 0.0
     target_date = target_date or timezone.localdate()
+    start_dt, end_dt = day_bounds(target_date)
     logs = list(
         LocationLog.objects.filter(
             employee=employee,
             session=active_session,
-            timestamp__date=target_date,
+            timestamp__range=(start_dt, end_dt),
         ).order_by("timestamp")
     )
     if len(logs) < 2:
@@ -84,19 +86,20 @@ def get_today_distance(employee: Employee, session: Session | None = None, targe
 
 def get_travel_history(employee: Employee, history_date: date | None = None) -> dict:
     from apps.attendance.models import Attendance
-    
+
     target_date = history_date or timezone.localdate()
-    
+    start_dt, end_dt = day_bounds(target_date)
+
     # Fetch attendance checkin / checkout records for the requested date
     attendances = Attendance.objects.filter(
         employee=employee,
-        created_at__date=target_date
+        created_at__range=(start_dt, end_dt)
     ).order_by("created_at")
-    
+
     # Fetch location logs for the requested date
     logs = LocationLog.objects.filter(
         employee=employee,
-        timestamp__date=target_date
+        timestamp__range=(start_dt, end_dt)
     ).order_by("timestamp")
     
     points = []

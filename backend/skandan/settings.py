@@ -46,18 +46,18 @@ def _is_placeholder(value: str) -> bool:
 
 def _database_config(url: str) -> dict:
     if not url:
-        raise ValueError("DATABASE_URL is not configured. Set a MySQL/Aiven DATABASE_URL or populate DB_* settings.")
+        raise ValueError("DATABASE_URL is not configured. Set a MySQL DATABASE_URL or populate DB_* settings.")
     if url.startswith("sqlite:///"):
-        raise ValueError("SQLite is not supported for this project. Configure MySQL/Aiven instead.")
+        raise ValueError("SQLite is not supported for this project. Configure MySQL instead.")
     parsed = urlparse(url)
     if parsed.scheme != "mysql":
         raise ValueError("DATABASE_URL must use mysql://")
 
     query = parse_qs(parsed.query)
-    options = {"charset": "utf8mb4"}
+    options = {"charset": "utf8mb4", "init_command": "SET sql_mode='STRICT_TRANS_TABLES'"}
     ssl_mode = query.get("ssl-mode", [None])[0]
     ssl_ca = query.get("ssl-ca", [None])[0]
-    if ssl_mode:
+    if ssl_mode and ssl_mode.strip().upper() != "DISABLED":
         options["ssl"] = {"ssl-mode": ssl_mode}
         if ssl_ca:
             options["ssl"]["ca"] = ssl_ca
@@ -70,6 +70,8 @@ def _database_config(url: str) -> dict:
         "HOST": parsed.hostname or "localhost",
         "PORT": parsed.port or 3306,
         "OPTIONS": options,
+        "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
     }
 
 
@@ -163,9 +165,10 @@ DB_USER = _env("DB_USER", default="")
 DB_PASSWORD = _env("DB_PASSWORD", default="")
 DB_HOST = _env("DB_HOST", default="")
 DB_PORT = _env_int("DB_PORT", default=3306)
-DB_SSL_MODE = _env("DB_SSL_MODE", default="REQUIRED")
+_is_local_db_host = DB_HOST.strip().lower() in {"localhost", "127.0.0.1", "::1"}
+DB_SSL_MODE = _env("DB_SSL_MODE", default="" if _is_local_db_host else "REQUIRED")
 DB_SSL_CA = _env("DB_SSL_CA", default="")
-DB_SSL_VERIFY_CERT = _env_bool("DB_SSL_VERIFY_CERT", default=True)
+DB_SSL_VERIFY_CERT = _env_bool("DB_SSL_VERIFY_CERT", default=not _is_local_db_host)
 
 use_env_db = (
     not _is_placeholder(DB_NAME)
@@ -179,7 +182,7 @@ if use_env_db:
     if normalized_db_engine == "mysql":
         normalized_db_engine = "django.db.backends.mysql"
     db_options = {"charset": "utf8mb4", "init_command": "SET sql_mode='STRICT_TRANS_TABLES'"}
-    if DB_SSL_MODE:
+    if DB_SSL_MODE and DB_SSL_MODE.strip().upper() != "DISABLED":
         ssl_config = {"ssl-mode": DB_SSL_MODE}
         if DB_SSL_CA:
             ssl_config["ca"] = DB_SSL_CA
