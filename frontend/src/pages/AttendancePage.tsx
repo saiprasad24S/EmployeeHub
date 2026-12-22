@@ -1,29 +1,8 @@
-import { useState, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@clerk/clerk-react'
-import { authedFetch } from '../lib/api'
-import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react'
-
-type AttendanceLogItem = {
-  id: number
-  employee: number
-  employee_employee_id: string
-  employee_name: string
-  assignment_patient_name?: string | null
-  attendance_type: 'CHECK_IN' | 'CHECK_OUT' | string
-  photo_url?: string
-  address?: string
-  timestamp: string
-  status: string
-  remarks?: string
-}
-
-const getLocalISODate = (d = new Date()) => {
-  const yyyy = d.getFullYear()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
-}
+import { authedFetch, API_BASE_URL } from '../lib/api'
+import { AlertCircle, CheckCircle2 } from 'lucide-react'
 
 type Employee = {
   id: number
@@ -48,20 +27,17 @@ export function AttendancePage() {
 
   // Download modal states
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false)
-  const [startDate, setStartDate] = useState(() => getLocalISODate())
-  const [endDate, setEndDate] = useState(() => getLocalISODate())
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10))
+  const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10))
   const [isDownloading, setIsDownloading] = useState(false)
-
-  // Daily Attendance Log filter state
-  const [logDate, setLogDate] = useState(() => getLocalISODate())
 
   // Edit attendance modal states
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [selectedEmpIds, setSelectedEmpIds] = useState<number[]>([])
-  const [dateMode] = useState<'SINGLE' | 'RANGE'>('SINGLE')
-  const [editSingleDate] = useState(() => getLocalISODate())
-  const [editFromDate] = useState(() => getLocalISODate())
-  const [editToDate] = useState(() => getLocalISODate())
+  const [dateMode, setDateMode] = useState<'SINGLE' | 'RANGE'>('SINGLE')
+  const [editSingleDate, setEditSingleDate] = useState(new Date().toISOString().slice(0, 10))
+  const [editFromDate, setEditFromDate] = useState(new Date().toISOString().slice(0, 10))
+  const [editToDate, setEditToDate] = useState(new Date().toISOString().slice(0, 10))
   const [editStatus, setEditStatus] = useState<'PRESENT' | 'ABSENT'>('PRESENT')
   const [editTimeFrom, setEditTimeFrom] = useState('09:00')
   const [editTimeTo, setEditTimeTo] = useState('18:00')
@@ -88,25 +64,8 @@ export function AttendancePage() {
       const data = await response.json()
       return (Array.isArray(data) ? data : (data.results ?? [])) as Employee[]
     },
-    staleTime: 15_000,
-    refetchInterval: 20_000,
-    refetchOnWindowFocus: true,
-    placeholderData: (previousData) => previousData,
-  })
-
-  const attendanceLogQuery = useQuery({
-    queryKey: ['attendance-log', logDate],
-    queryFn: async () => {
-      const token = await getToken()
-      if (!token) throw new Error('Missing token')
-      const response = await authedFetch(`/api/attendance/?date=${encodeURIComponent(logDate)}&active_only=true`, token)
-      if (!response.ok) throw new Error('Unable to load attendance log')
-      const data = await response.json()
-      return (Array.isArray(data) ? data : (data.results ?? [])) as AttendanceLogItem[]
-    },
-    staleTime: 15_000,
-    refetchInterval: 20_000,
-    refetchOnWindowFocus: true,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
     placeholderData: (previousData) => previousData,
   })
 
@@ -131,8 +90,8 @@ export function AttendancePage() {
       if (!res.ok) return null
       return res.json()
     },
-    staleTime: 10_000,
-    refetchOnWindowFocus: true,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
     placeholderData: (previousData: any) => {
       if (
         previousData &&
@@ -331,7 +290,8 @@ export function AttendancePage() {
       if (targetDates.length === 1) {
         payload.date = targetDates[0]
       } else {
-        payload.dates = targetDates
+        payload.start_date = targetDates[0]
+        payload.end_date = targetDates[targetDates.length - 1]
       }
 
       const res = await authedFetch('/api/attendance/manual-edit', token, {
@@ -348,13 +308,9 @@ export function AttendancePage() {
       setEditMsg(`Successfully marked ${targetDates.length} date(s) as ${statusToSet}.`)
       setSelectedCalendarDates([])
 
-      // Invalidate month attendance query, attendance log, dashboard, and employee attendance table
+      // Invalidate month attendance query and employee attendance table
       queryClient.invalidateQueries({ queryKey: ['candidate-month-attendance'] })
       queryClient.invalidateQueries({ queryKey: ['employees'] })
-      queryClient.invalidateQueries({ queryKey: ['attendance-log'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] })
-      queryClient.invalidateQueries({ queryKey: ['live-locations'] })
-      queryClient.invalidateQueries({ queryKey: ['salary-check'] })
     } catch (err: any) {
       setEditMsg(err.message || 'Error updating attendance.')
     } finally {
@@ -362,14 +318,12 @@ export function AttendancePage() {
     }
   }
 
-  const submitEditAttendance = async (statusOverride?: 'PRESENT' | 'ABSENT') => {
+  const submitEditAttendance = async () => {
     if (selectedEmpIds.length === 0) {
       alert('Please select at least one candidate.')
       return
     }
 
-    const effectiveStatus = statusOverride || editStatus
-    setEditStatus(effectiveStatus)
     setIsSubmittingEdit(true)
     setEditMsg(null)
     try {
@@ -378,7 +332,7 @@ export function AttendancePage() {
 
       const payload: any = {
         employee_ids: selectedEmpIds,
-        status: effectiveStatus,
+        status: editStatus,
         time_from: editTimeFrom,
         time_to: editTimeTo,
         remarks: editRemarks,
@@ -405,13 +359,9 @@ export function AttendancePage() {
       const data = await res.json()
       setEditMsg(data.detail || 'Attendance modified successfully!')
 
-      // Invalidate month attendance query, attendance log, dashboard, and employee attendance table
+      // Invalidate month attendance query and employee attendance table
       queryClient.invalidateQueries({ queryKey: ['candidate-month-attendance'] })
       queryClient.invalidateQueries({ queryKey: ['employees'] })
-      queryClient.invalidateQueries({ queryKey: ['attendance-log'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] })
-      queryClient.invalidateQueries({ queryKey: ['live-locations'] })
-      queryClient.invalidateQueries({ queryKey: ['salary-check'] })
     } catch (err: any) {
       setEditMsg(err.message || 'Error saving attendance updates.')
     } finally {
@@ -487,25 +437,7 @@ export function AttendancePage() {
             <span className="eyebrow">Attendance Board</span>
             <h3>Today's Attendance Status</h3>
           </div>
-          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                void employeesQuery.refetch()
-                void attendanceLogQuery.refetch()
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                fontWeight: 600,
-              }}
-              title="Refresh live attendance"
-            >
-              <RefreshCw size={15} />
-              Refresh
-            </button>
+          <div style={{ display: 'flex', gap: '0.75rem' }}>
             <button
               className="btn-secondary"
               onClick={() => handleOpenEditModal(null)}
@@ -655,89 +587,6 @@ export function AttendancePage() {
                 </table>
               </div>
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Live Attendance Log Table */}
-      <div className="glass-card card-soft">
-        <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div>
-            <span className="eyebrow">Check-In &amp; Check-Out Activity</span>
-            <h3>Attendance Log ({attendanceLogQuery.data?.length ?? 0})</h3>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <input
-              type="date"
-              value={logDate}
-              onChange={(e) => setLogDate(e.target.value)}
-              style={{
-                padding: '0.45rem 0.7rem',
-                borderRadius: '10px',
-                border: '1px solid var(--border)',
-                background: 'var(--panel)',
-                color: 'var(--text)',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-              }}
-            />
-          </div>
-        </div>
-
-        {attendanceLogQuery.isLoading ? (
-          <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--muted)' }}>Loading attendance log...</div>
-        ) : (
-          <div className="table-wrap data-table-shell">
-            <table style={{ width: '100%' }}>
-              <thead>
-                <tr style={{ fontSize: '0.75rem', color: 'var(--muted)', textTransform: 'uppercase' }}>
-                  <th>Photo</th>
-                  <th>Emp ID</th>
-                  <th>Name</th>
-                  <th>Type</th>
-                  <th>Time</th>
-                  <th>Location</th>
-                  <th>Status</th>
-                  <th>Remarks</th>
-                </tr>
-              </thead>
-              <tbody>
-                {!attendanceLogQuery.data || attendanceLogQuery.data.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)', padding: '1.5rem' }}>
-                      No attendance log entries found for {logDate}.
-                    </td>
-                  </tr>
-                ) : (
-                  attendanceLogQuery.data.map((log) => (
-                    <tr key={log.id}>
-                      <td>
-                        <img
-                          src={log.photo_url || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(log.employee_name || 'E') + '&background=6B2FA0&color=fff'}
-                          alt={log.employee_name}
-                          style={{ width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover' }}
-                        />
-                      </td>
-                      <td style={{ fontWeight: 600, fontSize: '0.85rem' }}>{log.employee_employee_id}</td>
-                      <td style={{ fontWeight: 600, fontSize: '0.85rem' }}>{log.employee_name}</td>
-                      <td style={{ fontSize: '0.78rem', fontWeight: 700, color: log.attendance_type === 'CHECK_IN' ? '#10B981' : '#F59E0B' }}>
-                        {log.attendance_type === 'CHECK_IN' ? 'Check In' : 'Check Out'}
-                      </td>
-                      <td style={{ fontSize: '0.82rem', fontWeight: 600 }}>{formatTimeStr(log.timestamp)}</td>
-                      <td style={{ fontSize: '0.8rem', color: 'var(--muted)', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={log.address || ''}>
-                        {log.address || log.assignment_patient_name || '—'}
-                      </td>
-                      <td>
-                        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: log.status === 'APPROVED' ? '#10B981' : '#F59E0B' }}>
-                          {log.status}
-                        </span>
-                      </td>
-                      <td style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>{log.remarks || '—'}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
           </div>
         )}
       </div>
@@ -1109,7 +958,7 @@ export function AttendancePage() {
                       if (selectedCalendarDates.length > 0) {
                         handleQuickMarkDateStatus(selectedCalendarDates, 'PRESENT')
                       } else {
-                        submitEditAttendance('PRESENT')
+                        submitEditAttendance()
                       }
                     }}
                     disabled={isSubmittingEdit}
@@ -1134,7 +983,8 @@ export function AttendancePage() {
                       if (selectedCalendarDates.length > 0) {
                         handleQuickMarkDateStatus(selectedCalendarDates, 'ABSENT')
                       } else {
-                        submitEditAttendance('ABSENT')
+                        setEditStatus('ABSENT')
+                        submitEditAttendance()
                       }
                     }}
                     disabled={isSubmittingEdit}

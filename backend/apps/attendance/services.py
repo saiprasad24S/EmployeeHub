@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from io import BytesIO
 from typing import Any
 
@@ -240,53 +240,24 @@ def get_employee_presence_summary(employee: Employee, *, reference_time: datetim
     reference_time = reference_time or timezone.now()
     local_ref = timezone.localtime(reference_time)
     today = local_ref.date()
-    tz = timezone.get_current_timezone()
-    start_dt = timezone.make_aware(datetime.combine(today, time.min), tz)
-    end_dt = timezone.make_aware(datetime.combine(today, time.max), tz)
-
-    sessions = Session.objects.filter(employee=employee, login_time__range=(start_dt, end_dt)).order_by('-login_time')
-    session = sessions.first()
+    
+    sessions = Session.objects.filter(employee=employee).order_by('-login_time')[:10]
+    session = None
+    for s in sessions:
+        if s.login_time:
+            s_local_date = timezone.localtime(s.login_time).date()
+            if s_local_date == today:
+                session = s
+                break
 
     if not session:
-        # Fallback: check if employee has an Attendance record logged today (e.g., manual entry or overnight checkout)
-        att_today = (
-            Attendance.objects.filter(employee=employee, timestamp__range=(start_dt, end_dt))
-            .select_related('session')
-            .order_by('-timestamp')
-            .first()
-        )
-        if not att_today:
-            return {
-                'is_present': False,
-                'status': 'Absent',
-                'check_in_time': None,
-                'check_out_time': None,
-                'session_duration_seconds': 0,
-                'session': None,
-            }
-
-        linked_session = att_today.session
-        if att_today.attendance_type == Attendance.AttendanceType.CHECK_OUT or (linked_session and linked_session.logout_time):
-            check_in_t = linked_session.login_time if linked_session and linked_session.login_time else att_today.timestamp
-            check_out_t = (linked_session.logout_time if linked_session and linked_session.logout_time else att_today.timestamp)
-            dur = max(int((check_out_t - check_in_t).total_seconds()), 0) if check_in_t and check_out_t else 0
-            return {
-                'is_present': True,
-                'status': 'Checked Out',
-                'check_in_time': check_in_t,
-                'check_out_time': check_out_t,
-                'session_duration_seconds': dur,
-                'session': linked_session,
-            }
-
-        dur = max(int((reference_time - att_today.timestamp).total_seconds()), 0) if att_today.timestamp else 0
         return {
-            'is_present': True,
-            'status': 'Present',
-            'check_in_time': att_today.timestamp,
+            'is_present': False,
+            'status': 'Absent',
+            'check_in_time': None,
             'check_out_time': None,
-            'session_duration_seconds': dur,
-            'session': linked_session,
+            'session_duration_seconds': 0,
+            'session': None,
         }
 
     if session.is_active or not session.logout_time:
@@ -523,17 +494,13 @@ def generate_attendance_export(start_date: date, end_date: date) -> bytes:
 @transaction.atomic
 def start_session(employee: Employee) -> Session:
     today = timezone.localdate()
-    tz = timezone.get_current_timezone()
-    start_dt = timezone.make_aware(datetime.combine(today, time.min), tz)
-    end_dt = timezone.make_aware(datetime.combine(today, time.max), tz)
-
     # Close any stale active sessions from past days
     Session.objects.select_for_update().filter(
-        employee=employee, is_active=True, login_time__lt=start_dt
+        employee=employee, is_active=True, login_time__date__lt=today
     ).update(is_active=False)
 
     active_session = Session.objects.select_for_update().filter(
-        employee=employee, is_active=True, login_time__range=(start_dt, end_dt)
+        employee=employee, is_active=True, login_time__date=today
     ).first()
     if active_session:
         return active_session

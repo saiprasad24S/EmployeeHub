@@ -57,10 +57,8 @@ class AuthLoginView(APIView):
             
             from django.utils import timezone
             today = timezone.localdate()
-            tz = timezone.get_current_timezone()
-            today_start = timezone.make_aware(datetime.combine(today, time.min), tz)
             # Auto-close any stale active sessions from previous dates
-            Session.objects.filter(employee=employee, is_active=True, login_time__lt=today_start).update(is_active=False)
+            Session.objects.filter(employee=employee, is_active=True, login_time__date__lt=today).update(is_active=False)
 
             presence_summary = get_employee_presence_summary(employee)
             active_session = bool(
@@ -140,7 +138,7 @@ class EmployeeViewSet(viewsets.ModelViewSet):
             end_dt = timezone.make_aware(dt_datetime.combine(today, dt_time.max), tz)
             emp_ids = [e.id for e in employees]
 
-            # 1. Bulk-fetch today's sessions and attendance records in index-accelerated queries
+            # 1. Bulk-fetch today's sessions in a single index-accelerated query
             sessions = (
                 Session.objects.filter(employee_id__in=emp_ids, login_time__range=(start_dt, end_dt))
                 .order_by("-login_time")
@@ -150,55 +148,19 @@ class EmployeeViewSet(viewsets.ModelViewSet):
                 if s.employee_id not in sessions_by_emp:
                     sessions_by_emp[s.employee_id] = s
 
-            attendances_today = (
-                Attendance.objects.filter(employee_id__in=emp_ids, timestamp__range=(start_dt, end_dt))
-                .select_related("session")
-                .order_by("-timestamp")
-            )
-            attendances_by_emp = {}
-            for att in attendances_today:
-                if att.employee_id not in attendances_by_emp:
-                    attendances_by_emp[att.employee_id] = att
-
             # Pre-compute presence summary on each employee
             now = timezone.now()
             for emp in employees:
                 session = sessions_by_emp.get(emp.id)
-                att_today = attendances_by_emp.get(emp.id)
                 if not session:
-                    if not att_today:
-                        emp._cached_presence_summary = {
-                            "is_present": False,
-                            "status": "Absent",
-                            "check_in_time": None,
-                            "check_out_time": None,
-                            "session_duration_seconds": 0,
-                            "session": None,
-                        }
-                    else:
-                        linked_sess = att_today.session
-                        if att_today.attendance_type == Attendance.AttendanceType.CHECK_OUT or (linked_sess and linked_sess.logout_time):
-                            check_in_t = linked_sess.login_time if linked_sess and linked_sess.login_time else att_today.timestamp
-                            check_out_t = linked_sess.logout_time if linked_sess and linked_sess.logout_time else att_today.timestamp
-                            dur = max(int((check_out_t - check_in_t).total_seconds()), 0) if check_in_t and check_out_t else 0
-                            emp._cached_presence_summary = {
-                                "is_present": True,
-                                "status": "Checked Out",
-                                "check_in_time": check_in_t,
-                                "check_out_time": check_out_t,
-                                "session_duration_seconds": dur,
-                                "session": linked_sess,
-                            }
-                        else:
-                            dur = max(int((now - att_today.timestamp).total_seconds()), 0) if att_today.timestamp else 0
-                            emp._cached_presence_summary = {
-                                "is_present": True,
-                                "status": "Present",
-                                "check_in_time": att_today.timestamp,
-                                "check_out_time": None,
-                                "session_duration_seconds": dur,
-                                "session": linked_sess,
-                            }
+                    emp._cached_presence_summary = {
+                        "is_present": False,
+                        "status": "Absent",
+                        "check_in_time": None,
+                        "check_out_time": None,
+                        "session_duration_seconds": 0,
+                        "session": None,
+                    }
                 elif session.is_active or not session.logout_time:
                     dur = max(int((now - session.login_time).total_seconds()), 0) if session.login_time else 0
                     emp._cached_presence_summary = {

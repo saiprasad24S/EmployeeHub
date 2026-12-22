@@ -21,9 +21,7 @@ export function DashboardPage() {
       if (!response.ok) throw new Error('Unable to load metrics')
       return response.json() as Promise<Record<string, number>>
     },
-    staleTime: 15_000,
-    refetchInterval: 20_000,
-    refetchOnWindowFocus: true,
+    staleTime: 60_000,
     placeholderData: (previousData) => previousData,
   })
 
@@ -47,10 +45,9 @@ export function DashboardPage() {
         is_active?: boolean
       }>>
     },
-    staleTime: 20_000,
-    refetchInterval: 30_000,
+    staleTime: 30_000,
+    refetchInterval: 60000,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
     placeholderData: (previousData) => previousData,
   })
 

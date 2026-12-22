@@ -19,32 +19,14 @@ class DashboardMetricsView(APIView):
         now = timezone.now()
         today = timezone.localdate()
         tz = timezone.get_current_timezone()
-        start_dt = timezone.make_aware(dt_datetime.combine(today, dt_time.min), tz)
-        end_dt = timezone.make_aware(dt_datetime.combine(today, dt_time.max), tz)
 
         # Efficient: single COUNT query
         total_employees = Employee.objects.filter(is_active=True).count()
 
-        # Present employees = active employees with a Session or Attendance record today
-        sess_present_ids = set(
+        # Efficient: single query — employees with a session today are "present"
+        present_count = (
             Session.objects.filter(
-                login_time__range=(start_dt, end_dt),
-                employee__is_active=True,
-            ).values_list("employee_id", flat=True)
-        )
-        att_present_ids = set(
-            Attendance.objects.filter(
-                timestamp__range=(start_dt, end_dt),
-                employee__is_active=True,
-            ).values_list("employee_id", flat=True)
-        )
-        present_count = len(sess_present_ids | att_present_ids)
-
-        # Employees currently in field (today's active sessions only)
-        employees_in_field = (
-            Session.objects.filter(
-                is_active=True,
-                login_time__range=(start_dt, end_dt),
+                login_time__date=today,
                 employee__is_active=True,
             )
             .values("employee_id")
@@ -52,7 +34,17 @@ class DashboardMetricsView(APIView):
             .count()
         )
 
+        # Efficient: single COUNT query (active employees only)
+        employees_in_field = (
+            Session.objects.filter(is_active=True, employee__is_active=True)
+            .values("employee_id")
+            .distinct()
+            .count()
+        )
+
         # Efficient: use datetime range to hit indexes instead of DATE() function
+        start_dt = timezone.make_aware(dt_datetime.combine(today, dt_time.min), tz)
+        end_dt = timezone.make_aware(dt_datetime.combine(today, dt_time.max), tz)
         completed_visits = Attendance.objects.filter(
             attendance_type=Attendance.AttendanceType.CHECK_OUT,
             timestamp__range=(start_dt, end_dt),

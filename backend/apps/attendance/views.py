@@ -176,29 +176,15 @@ class AttendanceListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from django.db.models import Q
-
         queryset = Attendance.objects.select_related("employee", "assignment", "session").all()
         if getattr(request.user, "role", None) == "EMPLOYEE":
             queryset = queryset.filter(employee_id=request.user.employee_id)
-        if str(request.query_params.get("active_only", "")).lower() in {"1", "true", "yes"}:
-            queryset = queryset.filter(employee__is_active=True)
         employee_id = request.query_params.get("employee_id")
         if employee_id:
             if str(employee_id).isdigit():
                 queryset = queryset.filter(Q(employee__employee_id=employee_id) | Q(employee__id=int(employee_id)))
             else:
                 queryset = queryset.filter(employee__employee_id=employee_id)
-        date_str = request.query_params.get("date")
-        if date_str:
-            try:
-                target_date = datetime.strptime(date_str, "%Y-%m-%d").date()
-                tz = timezone.get_current_timezone()
-                start_dt = timezone.make_aware(datetime.combine(target_date, time.min), tz)
-                end_dt = timezone.make_aware(datetime.combine(target_date, time.max), tz)
-                queryset = queryset.filter(timestamp__range=(start_dt, end_dt))
-            except ValueError:
-                pass
         return Response(AttendanceSerializer(queryset, many=True).data)
 
 
@@ -275,8 +261,7 @@ class ManualAttendanceEditView(APIView):
             return Response({"detail": "No matching employees found."}, status=status.HTTP_400_BAD_REQUEST)
 
         updated_count = 0
-        now_date = timezone.localdate()
-        tz = timezone.get_current_timezone()
+        now_date = timezone.now().date()
 
         for emp in employees:
             for d_str in dates:
@@ -285,14 +270,11 @@ class ManualAttendanceEditView(APIView):
                 except ValueError:
                     continue
 
-                target_start = timezone.make_aware(datetime.combine(target_date, time.min), tz)
-                target_end = timezone.make_aware(datetime.combine(target_date, time.max), tz)
-
                 if status_str == "ABSENT":
-                    Attendance.objects.filter(employee=emp, session__login_time__range=(target_start, target_end)).delete()
-                    Attendance.objects.filter(employee=emp, timestamp__range=(target_start, target_end)).delete()
-                    Attendance.objects.filter(employee=emp, created_at__range=(target_start, target_end)).delete()
-                    Session.objects.filter(employee=emp, login_time__range=(target_start, target_end)).delete()
+                    Attendance.objects.filter(employee=emp, session__login_time__date=target_date).delete()
+                    Attendance.objects.filter(employee=emp, timestamp__date=target_date).delete()
+                    Attendance.objects.filter(employee=emp, created_at__date=target_date).delete()
+                    Session.objects.filter(employee=emp, login_time__date=target_date).delete()
                     updated_count += 1
                 else:  # PRESENT
                     try:
@@ -312,10 +294,10 @@ class ManualAttendanceEditView(APIView):
                     naive_in = datetime.combine(target_date, t_from)
                     naive_out = datetime.combine(target_date, t_to)
 
-                    login_dt = timezone.make_aware(naive_in, tz) if timezone.is_naive(naive_in) else naive_in
-                    logout_dt = timezone.make_aware(naive_out, tz) if timezone.is_naive(naive_out) else naive_out
+                    login_dt = timezone.make_aware(naive_in) if timezone.is_naive(naive_in) else naive_in
+                    logout_dt = timezone.make_aware(naive_out) if timezone.is_naive(naive_out) else naive_out
 
-                    session = Session.objects.filter(employee=emp, login_time__range=(target_start, target_end)).order_by("-login_time").first()
+                    session = Session.objects.filter(employee=emp, login_time__date=target_date).order_by("-login_time").first()
                     is_active_session = target_date == now_date and not time_to_str
 
                     if not session:

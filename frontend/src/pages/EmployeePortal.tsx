@@ -405,32 +405,24 @@ export function EmployeePortal() {
       return data
     },
     placeholderData: (previousData) => previousData,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    staleTime: 1000 * 60 * 2,
+    refetchOnWindowFocus: false,
     retry: 2,
     retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 5000),
   })
 
   const profile = profileQuery.data?.employee ?? null
-  const sessionSummary = profileQuery.data?.session_summary
-  const checkInTimeStr = sessionSummary?.check_in_time
-  const isCheckInFromToday = !checkInTimeStr || (
-    new Date(checkInTimeStr).toLocaleDateString() === new Date().toLocaleDateString()
-  )
   const sessionActive = Boolean(
-    sessionSummary?.active_session &&
-    sessionSummary?.status === 'Present' &&
-    isCheckInFromToday
+    profileQuery.data?.session_summary?.active_session &&
+    profileQuery.data?.session_summary?.status === 'Present'
   )
 
   useEffect(() => {
     safeStorage.setItem('skandan_active_session', sessionActive ? 'true' : 'false')
-    if (sessionSummary?.active_session && checkInTimeStr && !isCheckInFromToday) {
-      queryClient.invalidateQueries({ queryKey: ['employee-portal-profile'] })
-      queryClient.invalidateQueries({ queryKey: ['my-attendance-month'] })
-    }
-  }, [sessionActive, sessionSummary?.active_session, checkInTimeStr, isCheckInFromToday, queryClient])
+  }, [sessionActive])
+
+  const sessionSummary = profileQuery.data?.session_summary
+  const checkInTimeStr = sessionSummary?.check_in_time
 
   const getErrorMessage = (payload: unknown, fallback: string): string => {
     if (!payload) return fallback
@@ -874,7 +866,7 @@ export function EmployeePortal() {
       const isPast = d < new Date(now.getFullYear(), now.getMonth(), now.getDate())
 
       const isCheckedInToday = isCurrentMonth && isToday && Boolean(
-        sessionActive || (isCheckInFromToday && (sessionSummary?.status === 'Present' || sessionSummary?.status === 'Checked Out'))
+        sessionActive || sessionSummary?.status === 'Present' || sessionSummary?.status === 'Checked Out'
       )
       const isPresent = dayInfo.status === 'PRESENT' || (isToday && isCheckedInToday)
 
@@ -1231,10 +1223,6 @@ export function EmployeePortal() {
 
         queryClient.invalidateQueries({ queryKey: ['my-assignment'] })
         queryClient.invalidateQueries({ queryKey: ['my-route', profile?.id] })
-        queryClient.invalidateQueries({ queryKey: ['my-attendance-month'] })
-        queryClient.invalidateQueries({ queryKey: ['employees'] })
-        queryClient.invalidateQueries({ queryKey: ['attendance-log'] })
-        queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] })
         await queryClient.refetchQueries({ queryKey: ['employee-portal-profile'], type: 'active' })
         stopCamera()
       } catch (e: any) {

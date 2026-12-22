@@ -160,21 +160,11 @@ class AllPresentEmployeesLocationView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from datetime import time as dt_time, datetime as dt_datetime
         from django.db.models import Max
 
-        today = timezone.localdate()
-        tz = timezone.get_current_timezone()
-        start_dt = timezone.make_aware(dt_datetime.combine(today, dt_time.min), tz)
-        end_dt = timezone.make_aware(dt_datetime.combine(today, dt_time.max), tz)
-
-        # 1. Get all today's active sessions in one query with employee data (Active employees only)
+        # 1. Get all active sessions in one query with employee data (Active employees only)
         active_sessions = (
-            Session.objects.filter(
-                is_active=True,
-                login_time__range=(start_dt, end_dt),
-                employee__is_active=True,
-            )
+            Session.objects.filter(is_active=True, employee__is_active=True)
             .select_related("employee")
         )
 
